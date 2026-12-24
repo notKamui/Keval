@@ -2,6 +2,44 @@ package com.notkamui.keval
 
 private fun String.pluralize(count: Int): String = if (count == 1) this else "${this}s"
 
+private fun String.isEffectivelyBlank(): Boolean {
+    for (ch in this) {
+        if (ch != '(' && ch != ')' && !ch.isWhitespace()) return false
+    }
+    return true
+}
+
+private fun <N> KevalOperator<N>?.unaryOrNull(): KevalUnaryOperator<N>? = when (this) {
+    is KevalUnaryOperator -> this
+    is KevalBothOperator -> unary
+    else -> null
+}
+
+private fun <N> KevalOperator<N>?.binaryOrNull(): KevalBinaryOperator<N>? = when (this) {
+    is KevalBinaryOperator -> this
+    is KevalBothOperator -> binary
+    else -> null
+}
+
+/**
+ * Unary and binary operators share one precedence scale: a higher number binds tighter.
+ * `null` keeps the historical tightest binding.
+ *
+ * Tie policy on that shared scale:
+ * - equal prefix unary and binary precedence goes to the binary operator
+ * - equal postfix unary and binary precedence goes to the postfix operator, which binds
+ *   to the adjacent operand
+ * - equal prefix and postfix precedence goes to the postfix operator, which binds to the
+ *   prefix operand
+ *
+ * Binary climbing uses minBinaryPrecedence. Postfix binding uses [minPostfixPrecedence].
+ * Those floors are independent: on a binary right-hand side the binary floor follows
+ * associativity, while the postfix floor equals the binary precedence so a tied postfix
+ * still binds to the adjacent operand.
+ */
+private fun KevalUnaryOperator<*>.postfixBindsAt(minPostfixPrecedence: Long): Boolean =
+    precedence == null || precedence.toLong() >= minPostfixPrecedence
+
 internal class Parser<N>(
     private val number: KevalNumber<N>,
     private val tokens: Iterator<String>,
@@ -9,11 +47,17 @@ internal class Parser<N>(
     private val operators: Map<String, KevalOperator<N>>
 ) {
     private var currentTokenOrNull: String? = tokens.next()
+    private var currentOperator: KevalOperator<N>? = currentTokenOrNull?.let(operators::get)
     private val currentToken: String
         get() = currentTokenOrNull ?: throw KevalMalformedExpressionException(tokensToString, -1)
 
     private var currentPos = 0
-    private var openParenthesesCount = 0
+
+    private fun advance() {
+        currentPos += currentTokenOrNull?.length ?: 0
+        currentTokenOrNull = if (tokens.hasNext()) tokens.next() else null
+        currentOperator = currentTokenOrNull?.let(operators::get)
+    }
 
     private fun consume(expected: String) {
         if (currentTokenOrNull != expected) {
@@ -23,73 +67,52 @@ internal class Parser<N>(
                 "expected $expected but found ${currentTokenOrNull ?: "end of expression"}",
             )
         }
-
-        if (currentToken == "(") {
-            openParenthesesCount++
-        } else if (currentToken == ")") {
-            if (openParenthesesCount == 0) {
-                throw KevalMalformedExpressionException(
-                    tokensToString,
-                    currentPos,
-                    "unexpected closing parenthesis"
-                )
-            }
-            openParenthesesCount--
-        }
-        currentPos += currentTokenOrNull?.length ?: 0 // Update the current position
-        currentTokenOrNull = if (tokens.hasNext()) tokens.next() else null
+        advance()
     }
 
-    private fun isBinaryOrBoth(token: String): Boolean = operators[token].let {
-        it is KevalBinaryOperator || it is KevalBothOperator
-    }
-
-    private fun isUnaryOrBothPrefix(token: String): Boolean = operators[token].let {
-        (it is KevalUnaryOperator && it.isPrefix) || (it is KevalBothOperator && it.unary.isPrefix)
-    }
-
-    private fun isUnaryOrBothPostfix(token: String): Boolean = operators[token].let {
-        (it is KevalUnaryOperator && !it.isPrefix) || (it is KevalBothOperator && !it.unary.isPrefix)
-    }
-
-    private fun getBinaryOperator(token: String): KevalBinaryOperator<N> = operators[token].let {
-        if (it is KevalBothOperator) {
-            it.binary
+    // Null prefix: next primary only. Default `-2^2` stays `(-2)^2`, and default `-3!` stays `(-3)!`.
+    // Finite prefix P: parse the operand at P, so binaries with precedence >= P are included in
+    // the unary operand. Unary `-` at 4 still beats `+` at 2 (`-2+3` = `(-2)+3`) and ties with `^`.
+    // Postfix inside a finite prefix operand uses that prefix precedence as its floor, including
+    // when the prefix sits on a binary right-hand side. After the unary node is complete, a
+    // remaining postfix uses the outer expression floor.
+    private fun parsePrefixUnary(op: KevalUnaryOperator<N>): Node<N> {
+        advance()
+        val operand = if (op.precedence == null) {
+            primary()
         } else {
-            it as KevalBinaryOperator
+            val prefixPrecedence = op.precedence.toLong()
+            expression(
+                minBinaryPrecedence = prefixPrecedence,
+                minPostfixPrecedence = prefixPrecedence,
+            )
         }
+        return UnaryOperatorNode(op.implementation, operand)
     }
 
-    private fun getUnaryOperator(token: String): KevalUnaryOperator<N> = operators[token].let {
-        if (it is KevalBothOperator) {
-            it.unary
-        } else {
-            it as KevalUnaryOperator
-        }
+    private fun parsePostfixUnary(op: KevalUnaryOperator<N>, operand: Node<N>): Node<N> {
+        advance()
+        return UnaryOperatorNode(op.implementation, operand)
     }
 
-    private fun handleBinaryOperator(node: Node<N>, minPrecedence: Int): Node<N> {
-        var result = node
-        while (currentTokenOrNull != null && isBinaryOrBoth(currentToken)) {
-            val op = getBinaryOperator(currentToken)
-            if (op.precedence < minPrecedence) break
-            consume(currentToken)
-            val rightAssociativity = if (op.isLeftAssociative) 1 else 0
-            result = BinaryOperatorNode(result, op.implementation, expression(op.precedence + rightAssociativity))
-        }
-        return result
+    private fun parseBinary(left: Node<N>, op: KevalBinaryOperator<N>): Node<N> {
+        advance()
+        val rightMinBinaryPrecedence =
+            op.precedence.toLong() + if (op.isLeftAssociative) 1L else 0L
+        // Postfix binds to the adjacent operand on a tie, including when `^` is right-associative.
+        val rightMinPostfixPrecedence = op.precedence.toLong()
+        return BinaryOperatorNode(
+            left,
+            op.implementation,
+            expression(
+                minBinaryPrecedence = rightMinBinaryPrecedence,
+                minPostfixPrecedence = rightMinPostfixPrecedence,
+            ),
+        )
     }
 
-    private fun handleUnaryOperator(node: Node<N>? = null): Node<N> {
-        val op = getUnaryOperator(currentToken)
-        consume(currentToken)
-        return UnaryOperatorNode(op.implementation, node ?: primary())
-    }
-
-    private fun handleFunction(): Node<N> {
-        val functionName = currentToken
-        consume(functionName)
-        val op = operators[functionName] as KevalFunction
+    private fun parseFunction(op: KevalFunction<N>): Node<N> {
+        advance()
         consume("(")
         val args = mutableListOf<Node<N>>()
         while (currentTokenOrNull != ")") {
@@ -101,9 +124,7 @@ internal class Parser<N>(
                     "expected ${op.arity} ${"argument".pluralize(op.arity)} but found ${args.size}",
                 )
             }
-            if (currentTokenOrNull == ",") {
-                consume(",")
-            }
+            if (currentTokenOrNull == ",") consume(",")
         }
         consume(")")
         if (op.arity != null && args.size < op.arity) {
@@ -116,44 +137,64 @@ internal class Parser<N>(
         return createFunctionNode(op.implementation, args)
     }
 
-    private fun handleConstant(): Node<N> {
-        val op = operators[currentToken] as KevalConstant
-        consume(currentToken)
+    private fun parseConstant(op: KevalConstant<N>): Node<N> {
+        advance()
         return ValueNode(op.value)
     }
 
-    private fun expression(minPrecedence: Int = 0): Node<N> {
+    private fun expression(
+        minBinaryPrecedence: Long = 0,
+        minPostfixPrecedence: Long = 0,
+    ): Node<N> {
         var node = primary()
-        while (currentTokenOrNull != null && isUnaryOrBothPostfix(currentToken)) {
-            node = handleUnaryOperator(node)
+        while (true) {
+            val unary = currentOperator.unaryOrNull()
+            if (unary != null && !unary.isPrefix && unary.postfixBindsAt(minPostfixPrecedence)) {
+                node = parsePostfixUnary(unary, node)
+                continue
+            }
+            // A postfix token is never parsed as binary, even when this precedence level cannot consume it.
+            // Returning here keeps both-operator symbols such as `?` on the postfix path:
+            // `2^3?` with postfix `?` at 3 is `(2^3)?`.
+            if (unary != null && !unary.isPrefix) return node
+            val binary = currentOperator.binaryOrNull()
+            if (binary != null && binary.precedence.toLong() >= minBinaryPrecedence) {
+                node = parseBinary(node, binary)
+                continue
+            }
+            return node
         }
-        node = handleBinaryOperator(node, minPrecedence)
-        return node
     }
 
     private fun primary(): Node<N> {
-        if (currentTokenOrNull != null && isUnaryOrBothPrefix(currentToken)) {
-            return handleUnaryOperator()
-        } else if (currentTokenOrNull == "(") {
-            consume("(")
-            val node = expression()
-            consume(")")
-            return node
-        } else if (operators.containsKey(currentTokenOrNull)) {
-            val op = operators[currentToken]
-            if (op is KevalFunction) {
-                return handleFunction()
-            } else if (op is KevalConstant) {
-                return handleConstant()
-            }
-        }
         val token = currentToken
+        val op = currentOperator
+        val unary = op.unaryOrNull()
+        when {
+            unary != null && unary.isPrefix -> return parsePrefixUnary(unary)
+
+            token == "(" -> {
+                consume("(")
+                val node = expression()
+                consume(")")
+                return node
+            }
+
+            token == ")" -> throw KevalMalformedExpressionException(
+                tokensToString,
+                currentPos,
+                "unexpected closing parenthesis",
+            )
+
+            op is KevalFunction -> return parseFunction(op)
+            op is KevalConstant -> return parseConstant(op)
+        }
         if (number.isValidLiteral(token)) {
-            consume(currentToken)
+            advance()
             return ValueNode(number.parseLiteral(token))
         }
         if (token.isIdentifierName()) {
-            consume(currentToken)
+            advance()
             return VariableNode(token)
         }
         throw KevalMalformedExpressionException(
@@ -169,7 +210,11 @@ internal class Parser<N>(
             throw KevalMalformedExpressionException(
                 tokensToString,
                 currentPos,
-                "unexpected token $currentTokenOrNull"
+                if (currentTokenOrNull == ")") {
+                    "unexpected closing parenthesis"
+                } else {
+                    "unexpected token $currentTokenOrNull"
+                },
             )
         }
         return node
@@ -178,7 +223,10 @@ internal class Parser<N>(
 
 /**
  * Converts an infix mathematical expression into an abstract syntax tree,
- * The operators that are supported are defined in the operators map, which each have a precedence and associativity.
+ * The operators that are supported are defined in the operators map.
+ * Binary operators have a precedence and associativity; unary operators may optionally declare a precedence
+ * on the same scale. Higher binds tighter. Equal prefix/binary precedence goes to the binary operator.
+ * Equal postfix/binary or prefix/postfix precedence goes to the postfix operator.
  *
  * @receiver the string to convert
  * @return the abstract syntax tree
@@ -189,7 +237,7 @@ internal fun <N> String.toAST(
     number: KevalNumber<N>,
     operators: Map<String, KevalOperator<N>>,
 ): Node<N> {
-    if (this.replace("""[()]""".toRegex(), "").isBlank())
+    if (isEffectivelyBlank())
         throw KevalMalformedExpressionException("", -1)
 
     val tokens = this.tokenize(number, operators)

@@ -16,6 +16,7 @@ internal data class KevalBinaryOperator<N>(
 
 internal data class KevalUnaryOperator<N>(
     val isPrefix: Boolean,
+    val precedence: Int? = null,
     val implementation: (N) -> N,
 ) : KevalOperator<N>
 
@@ -86,7 +87,10 @@ internal data class Function2Node<N>(
     private val arg2: Node<N>,
 ) : Node<N> {
     override fun eval(bindings: Map<String, N>): N = func(listOf(arg1.eval(bindings), arg2.eval(bindings)))
-    override fun collectVariables(): Set<String> = arg1.collectVariables() + arg2.collectVariables()
+    override fun collectVariables(): Set<String> = buildSet {
+        addAll(arg1.collectVariables())
+        addAll(arg2.collectVariables())
+    }
 }
 
 internal data class Function3Node<N>(
@@ -97,8 +101,12 @@ internal data class Function3Node<N>(
 ) : Node<N> {
     override fun eval(bindings: Map<String, N>): N =
         func(listOf(arg1.eval(bindings), arg2.eval(bindings), arg3.eval(bindings)))
-    override fun collectVariables(): Set<String> =
-        arg1.collectVariables() + arg2.collectVariables() + arg3.collectVariables()
+
+    override fun collectVariables(): Set<String> = buildSet {
+        addAll(arg1.collectVariables())
+        addAll(arg2.collectVariables())
+        addAll(arg3.collectVariables())
+    }
 }
 
 internal data class Function4Node<N>(
@@ -110,8 +118,13 @@ internal data class Function4Node<N>(
 ) : Node<N> {
     override fun eval(bindings: Map<String, N>): N =
         func(listOf(arg1.eval(bindings), arg2.eval(bindings), arg3.eval(bindings), arg4.eval(bindings)))
-    override fun collectVariables(): Set<String> =
-        arg1.collectVariables() + arg2.collectVariables() + arg3.collectVariables() + arg4.collectVariables()
+
+    override fun collectVariables(): Set<String> = buildSet {
+        addAll(arg1.collectVariables())
+        addAll(arg2.collectVariables())
+        addAll(arg3.collectVariables())
+        addAll(arg4.collectVariables())
+    }
 }
 
 internal data class ValueNode<N>(
@@ -126,6 +139,7 @@ internal data class VariableNode<N>(
 ) : Node<N> {
     override fun eval(bindings: Map<String, N>): N =
         bindings[name] ?: throw KevalUnresolvedVariableException(name)
+
     override fun collectVariables(): Set<String> = setOf(name)
 }
 

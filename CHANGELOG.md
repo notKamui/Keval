@@ -1,3 +1,21 @@
+## [Unreleased]
+
+## [2.2.0]
+
+### Added
+
+- Unary operators can declare an optional precedence on the same scale as binary operators. When it is unset (`null`), they keep the previous tightest-binding behaviour, so existing expressions such as `-2^2` stay unchanged. Higher values bind tighter. Equal prefix/binary precedence goes to the binary operator, so unary `-` at `4` evaluates `-2^2` as `-(2^2)` while `-2+3` remains `(-2)+3`. Equal postfix/binary or prefix/postfix precedence goes to the postfix operator, so `!` at `4` evaluates `2^3!` as `2^(3!)` and `-3!` as `-(3!)` when unary `-` is also `4`. A `null` prefix still takes only the next primary. `withUnaryOperator` accepts the extra precedence argument and keeps the previous overload. ([#75](https://github.com/notKamui/Keval/issues/75))
+
+### Changed
+
+#### Non-breaking
+
+- Existing unary operators keep the previous tightest-binding behaviour unless a precedence is set.
+
+### Removed
+
+- The `watchosArm32` target is no longer published. Kotlin 2.5 no longer supports compiling for 32-bit watchOS.
+
 ## [2.1.0]
 
 ### Added
