@@ -1,15 +1,13 @@
 package com.notkamui.keval
 
-import kotlin.test.Test
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.datatest.withTests
 
-class UnaryOperatorPrecedenceMatrixTest {
-
-    @Test
-    fun prefixLevelsMatchDocumentedBinaryGrouping() {
-        for (minus in PREFIX_LEVELS) {
+class UnaryOperatorPrecedenceMatrixTest : FunSpec({
+    context("prefix levels match documented binary grouping") {
+        withTests(PREFIX_LEVELS.associateBy { "minus=$it" }) { minus ->
             val setup = PrecedenceSetup(minus = minus)
-            val keval = precedenceKeval(setup)
-            keval.assertGroupedAll(
+            precedenceKeval(setup).assertGroupedAll(
                 listOf(
                     GroupingCase("-2^2", documentedMinusPower(minus)),
                     GroupingCase("-2+3", documentedMinusPlus(minus)),
@@ -29,9 +27,8 @@ class UnaryOperatorPrecedenceMatrixTest {
         }
     }
 
-    @Test
-    fun unaryPlusFollowsTheSamePrefixRulesAsUnaryMinus() {
-        for (plus in PREFIX_LEVELS) {
+    context("unary plus follows the same prefix rules as unary minus") {
+        withTests(PREFIX_LEVELS.associateBy { "plus=$it" }) { plus ->
             val setup = PrecedenceSetup(plus = plus)
             val keval = precedenceKeval(setup)
             keval.assertGrouped("+2^2", groupPrefixOverBinary(plus, 4, "(+2)^2", "+(2^2)"), setup)
@@ -40,12 +37,10 @@ class UnaryOperatorPrecedenceMatrixTest {
         }
     }
 
-    @Test
-    fun postfixLevelsMatchDocumentedBinaryGrouping() {
-        for (factorial in POSTFIX_LEVELS) {
+    context("postfix levels match documented binary grouping") {
+        withTests(POSTFIX_LEVELS.associateBy { "factorial=$it" }) { factorial ->
             val setup = PrecedenceSetup(factorial = factorial)
-            val keval = precedenceKeval(setup)
-            keval.assertGroupedAll(
+            precedenceKeval(setup).assertGroupedAll(
                 listOf(
                     GroupingCase("2^3!", documentedFactorialPower(factorial)),
                     GroupingCase("2*3!", documentedFactorialTimes(factorial)),
@@ -62,52 +57,48 @@ class UnaryOperatorPrecedenceMatrixTest {
         }
     }
 
-    @Test
-    fun prefixAndPostfixPairsMatchDocumentedGrouping() {
-        for (minus in PREFIX_LEVELS) {
-            for (factorial in POSTFIX_LEVELS) {
-                val setup = PrecedenceSetup(minus = minus, factorial = factorial)
-                val keval = precedenceKeval(setup)
-                keval.assertGroupedAll(
-                    listOf(
-                        GroupingCase("-2^2", documentedMinusPower(minus)),
-                        GroupingCase("-2+3", documentedMinusPlus(minus)),
-                        GroupingCase("-3!", documentedMinusFactorial(minus, factorial)),
-                        GroupingCase("2^3!", documentedFactorialPower(factorial)),
-                        GroupingCase("2*3!", documentedFactorialTimes(factorial)),
-                        GroupingCase("2^-3!", documentedPowerMinusFactorial(minus, factorial)),
-                        GroupingCase("-2^3!", documentedMinusPowerFactorial(minus, factorial)),
-                        GroupingCase(
-                            "2*-3!",
-                            documentedTimesMinusFactorial(minus, factorial),
-                        ),
-                    ),
-                    setup,
-                )
-            }
+    context("prefix and postfix pairs match documented grouping") {
+        withTests(
+            prefixFactorialCases().associateBy { "minus=${it.minus}, factorial=${it.factorial}" },
+        ) { case ->
+            val setup = PrecedenceSetup(minus = case.minus, factorial = case.factorial)
+            precedenceKeval(setup).assertGroupedAll(
+                listOf(
+                    GroupingCase("-2^2", documentedMinusPower(case.minus)),
+                    GroupingCase("-2+3", documentedMinusPlus(case.minus)),
+                    GroupingCase("-3!", documentedMinusFactorial(case.minus, case.factorial)),
+                    GroupingCase("2^3!", documentedFactorialPower(case.factorial)),
+                    GroupingCase("2*3!", documentedFactorialTimes(case.factorial)),
+                    GroupingCase("2^-3!", documentedPowerMinusFactorial(case.minus, case.factorial)),
+                    GroupingCase("-2^3!", documentedMinusPowerFactorial(case.minus, case.factorial)),
+                    GroupingCase("2*-3!", documentedTimesMinusFactorial(case.minus, case.factorial)),
+                ),
+                setup,
+            )
         }
     }
 
-    @Test
-    fun unambiguousPostfixPairsMatchDocumentedGrouping() {
-        for (minus in PREFIX_LEVELS) {
-            for (question in POSTFIX_LEVELS) {
-                val setup = PrecedenceSetup(minus = minus, question = question)
-                val keval = precedenceKeval(setup)
-                val expressions = listOf("-3?", "2^3?", "2*3?", "2+3?", "2^-3?", "2*-3?")
-                keval.assertGroupedAll(
-                    expressions.map { expression ->
-                        GroupingCase(expression, documentedQuestionGrouping(minus, question, expression))
-                    },
-                    setup,
-                )
-            }
+    context("unambiguous postfix pairs match documented grouping") {
+        withTests(
+            prefixQuestionCases().associateBy { "minus=${it.minus}, question=${it.question}" },
+        ) { case ->
+            val setup = PrecedenceSetup(minus = case.minus, question = case.question)
+            val keval = precedenceKeval(setup)
+            val expressions = listOf("-3?", "2^3?", "2*3?", "2+3?", "2^-3?", "2*-3?")
+            keval.assertGroupedAll(
+                expressions.map { expression ->
+                    GroupingCase(
+                        expression,
+                        documentedQuestionGrouping(case.minus, case.question, expression),
+                    )
+                },
+                setup,
+            )
         }
     }
 
-    @Test
-    fun nestedPrefixFollowsTheSamePowerRule() {
-        for (minus in PREFIX_LEVELS) {
+    context("nested prefix follows the same power rule") {
+        withTests(PREFIX_LEVELS.associateBy { "nested minus=$it" }) { minus ->
             val setup = PrecedenceSetup(minus = minus)
             val keval = precedenceKeval(setup)
             val grouped = if (prefixWinsOverBinary(minus, 4)) "(--2)^2" else "--(2^2)"
@@ -115,7 +106,27 @@ class UnaryOperatorPrecedenceMatrixTest {
             keval.assertGrouped("---2", "---2", setup)
         }
     }
-}
+})
+
+internal data class PrefixFactorialCase(
+    val minus: UnaryPrecedence,
+    val factorial: UnaryPrecedence,
+)
+
+internal data class PrefixQuestionCase(
+    val minus: UnaryPrecedence,
+    val question: UnaryPrecedence,
+)
+
+internal fun prefixFactorialCases(): List<PrefixFactorialCase> =
+    PREFIX_LEVELS.flatMap { minus ->
+        POSTFIX_LEVELS.map { factorial -> PrefixFactorialCase(minus, factorial) }
+    }
+
+internal fun prefixQuestionCases(): List<PrefixQuestionCase> =
+    PREFIX_LEVELS.flatMap { minus ->
+        POSTFIX_LEVELS.map { question -> PrefixQuestionCase(minus, question) }
+    }
 
 internal fun documentedTimesMinusFactorial(
     minus: UnaryPrecedence,
