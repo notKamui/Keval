@@ -114,14 +114,14 @@ properly, with a DSL (Domain Specific Language):
 
 - A **binary operator** is defined by:
   - its **symbol** (a `Char` that is NOT a digit, nor a letter, nor an underscore)
-  - its **precedence**/priority level (a positive `Int`)
+  - its **precedence**/priority level (an `Int` of `0` or greater)
   - its **associativity** (a `Boolean` true if left associative, false otherwise)
   - its **implementation** (a function `(N, N) -> N`)
 - A **unary operator** is defined by:
   - its **symbol** (a `Char` that is NOT a digit, nor a letter, nor an underscore)
   - whether it is **prefix** (a `Boolean`)
   - its **implementation** (a function `(N) -> N`)
-  - optionally, its **precedence**/priority level (a positive `Int`, or `null` to keep the tightest binding)
+  - optionally, its **precedence**/priority level (an `Int` of `0` or greater, or `null` to keep the tightest binding)
 - A **function** is defined by:
   - its **name** (a non-empty `String` identifier, that doesn't start with a digit, and only contains letters, digits or
     underscores)
@@ -133,9 +133,30 @@ properly, with a DSL (Domain Specific Language):
     underscores)
   - its **value** (an `N`)
 
-When a unary operator's precedence is left unset, it binds more tightly than every binary operator.
-For example, the default unary `-` evaluates `-2^2` as `(-2)^2`.
-To follow the usual mathematical convention instead, give unary `-` the same precedence as `^`:
+Unary and binary operators share the same precedence scale: a higher number binds tighter.
+When a unary operator's precedence is left unset (`null`), it binds more tightly than every binary operator.
+A `null` prefix takes only the next primary. For example, the default unary `-` evaluates `-2^2` as `(-2)^2`
+and `-3!` as `(-3)!`.
+
+If a prefix unary operator and a binary operator have the same precedence, the binary operator is applied first.
+That is why giving unary `-` the same precedence as `^` (`4`) evaluates `-2^2` as `-(2^2)`.
+The same unary `-` still has a higher precedence than `+` (`2`), so `-2+3` stays `(-2)+3`.
+
+If a postfix unary operator and a binary operator have the same precedence, the postfix operator binds to the
+adjacent operand. Factorial at precedence `3` ties with `*`, so `2*3!` is `2*(3!)`. Factorial at precedence `4`
+ties with `^`, so `2^3!` is `2^(3!)`.
+
+If a prefix unary operator and a postfix unary operator have the same precedence, the postfix operator binds to
+the prefix operand. With unary `-` and `!` both at `4`, `-3!` is `-(3!)` and `2^-3!` is `2^(-(3!))`.
+A weaker finite postfix applies to the whole prefix: unary `-` at `4` and `!` at `3` evaluate `-4!` as `(-4)!`.
+
+After a prefix unary operator is applied, a following postfix operator uses the same scale against the surrounding
+binary operator. With default `-` and `?` at `4`, `-3?` is `(-3)?` and `2^-3?` is `2^((-3)?)`.
+A postfix weaker than the surrounding binary applies after that binary: with `?` at `3`, `2^3?` and `2^-3?`
+apply `?` to the power.
+
+Default binary levels are `+`/`-` = `2`, `*`/`/`/`%` = `3`, and `^` = `4`.
+To recover the usual math grouping, set unary `-` to `4` and keep `!` at `null` or at `4` or higher.
 
 ```Kotlin
 Keval.create(KevalNumbers.real) {
@@ -148,6 +169,8 @@ Keval.create(KevalNumbers.real) {
     }
 }.eval("-2^2") // -4.0
 ```
+
+Setting a prefix precedence also lets a still-tighter postfix operator bind first: with unary `-` at `4` and the default `!`, `-2!` becomes `-(2!)`.
 
 Keval will use the built-in operators, function and constants if you choose not to define any new resource ; but if you
 choose to do so, you need to include them manually. You may also choose to use Keval as an extension function.
@@ -264,6 +287,14 @@ kvl.eval("2*max(2, 3) ; 4# + PHI^2")
 
 This can be combined with creating an instance with a DSL (i.e. `Keval.create`).
 ***This is an especially useful syntax for Java users, since DSLs generally don't translate well over it.***
+Java callers can pass an explicit unary precedence with the four-argument `withUnaryOperator` overload,
+or with the four-argument `UnaryOperator` constructor.
+
+```Kotlin
+val conventionalMinus = Keval.create(KevalNumbers.real) { includeDefault() }
+    .withUnaryOperator('-', true, 4) { -it }
+conventionalMinus.eval("-2^2") // -4.0
+```
 
 Creating a resource with a name that already exists will overwrite the previous one.
 

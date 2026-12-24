@@ -19,9 +19,7 @@ class Keval<N> internal constructor(
     ) : this(
         number = number,
         resources = resources,
-        operators = resources + (
-            "*" to KevalBinaryOperator(3, true) { a, b -> number.multiply(a, b) }
-            ),
+        operators = resources + ("*" to KevalBinaryOperator(3, true) { a, b -> number.multiply(a, b) }),
     )
 
     fun withBinaryOperator(
@@ -38,12 +36,21 @@ class Keval<N> internal constructor(
         }
     }.build()
 
+    /**
+     * Registers a unary operator that keeps the tightest binding.
+     */
     fun withUnaryOperator(
         symbol: Char,
         isPrefix: Boolean,
         implementation: (N) -> N
     ): Keval<N> = withUnaryOperator(symbol, isPrefix, null, implementation)
 
+    /**
+     * Registers a unary operator with an optional [precedence] on the same scale as binary operators.
+     * `null` keeps the tightest binding. Higher values bind tighter.
+     * Equal prefix/binary precedence goes to the binary operator.
+     * Equal postfix/binary or prefix/postfix precedence goes to the postfix operator.
+     */
     fun withUnaryOperator(
         symbol: Char,
         isPrefix: Boolean,

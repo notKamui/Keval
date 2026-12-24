@@ -1,5 +1,7 @@
 package com.notkamui.keval
 
+import kotlin.jvm.JvmOverloads
+
 /**
  * Defines the built-in operators, functions, and constants returned by
  * [KevalDefaults.defaultResources], using the same DSL as [Keval.create].
@@ -102,9 +104,14 @@ class KevalResourcesBuilder<N> internal constructor(
      * @property symbol Operator symbol (not a letter, digit, `_`, `(`, `)`, or `,`).
      * @property isPrefix `true` for prefix (e.g. `-x`), `false` for postfix (e.g. `x!`).
      * @property implementation `(argument) -> result`.
-     * @property precedence Optional priority level (`0` or greater). `null` keeps the tightest binding.
+     * @property precedence Optional priority level on the same scale as binary operators (`0` or greater).
+     * Higher binds tighter. `null` keeps the tightest binding.
+     * Equal prefix/binary precedence goes to the binary operator.
+     * Equal postfix/binary or prefix/postfix precedence goes to the postfix operator.
+     * A `null` prefix takes only the next primary; a finite prefix includes tighter postfix
+     * operators in its operand.
      */
-    open class UnaryOperator<N>(
+    open class UnaryOperator<N> @JvmOverloads constructor(
         var symbol: Char? = null,
         var isPrefix: Boolean? = null,
         var implementation: ((N) -> N)? = null,
@@ -154,12 +161,15 @@ class KevalResourcesBuilder<N> internal constructor(
 
     private fun requirePrecedence(precedence: Int?): Int {
         val value = requireProperty(precedence, "precedence")
-        require(value >= 0) { "operator's precedence must always be positive or 0" }
-        return value
+        return requireValidPrecedence(value)
     }
 
     private fun optionalPrecedence(precedence: Int?): Int? {
         if (precedence == null) return null
+        return requireValidPrecedence(precedence)
+    }
+
+    private fun requireValidPrecedence(precedence: Int): Int {
         require(precedence >= 0) { "operator's precedence must always be positive or 0" }
         return precedence
     }

@@ -1,5 +1,7 @@
 package com.notkamui.keval
 
+import kotlin.jvm.JvmOverloads
+
 /**
  * Configures operators, functions, and constants for a [Keval] instance.
  *
@@ -49,7 +51,7 @@ class KevalBuilder<N> private constructor(
         message = "Moved to KevalResourcesBuilder.UnaryOperator",
         replaceWith = ReplaceWith("KevalResourcesBuilder.UnaryOperator"),
     )
-    class UnaryOperatorBuilder<N>(
+    class UnaryOperatorBuilder<N> @JvmOverloads constructor(
         symbol: Char? = null,
         isPrefix: Boolean? = null,
         implementation: ((N) -> N)? = null,

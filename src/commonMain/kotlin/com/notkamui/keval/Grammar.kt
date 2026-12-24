@@ -21,8 +21,24 @@ private fun <N> KevalOperator<N>?.binaryOrNull(): KevalBinaryOperator<N>? = when
     else -> null
 }
 
-private fun KevalUnaryOperator<*>.bindsAt(minPrecedence: Int): Boolean =
-    precedence == null || precedence >= minPrecedence
+/**
+ * Unary and binary operators share one precedence scale: a higher number binds tighter.
+ * `null` keeps the historical tightest binding.
+ *
+ * Tie policy on that shared scale:
+ * - equal prefix unary and binary precedence goes to the binary operator
+ * - equal postfix unary and binary precedence goes to the postfix operator, which binds
+ *   to the adjacent operand
+ * - equal prefix and postfix precedence goes to the postfix operator, which binds to the
+ *   prefix operand
+ *
+ * Binary climbing uses minBinaryPrecedence. Postfix binding uses [minPostfixPrecedence].
+ * Those floors are independent: on a binary right-hand side the binary floor follows
+ * associativity, while the postfix floor equals the binary precedence so a tied postfix
+ * still binds to the adjacent operand.
+ */
+private fun KevalUnaryOperator<*>.postfixBindsAt(minPostfixPrecedence: Long): Boolean =
+    precedence == null || precedence.toLong() >= minPostfixPrecedence
 
 internal class Parser<N>(
     private val number: KevalNumber<N>,
@@ -54,9 +70,23 @@ internal class Parser<N>(
         advance()
     }
 
+    // Null prefix: next primary only. Default `-2^2` stays `(-2)^2`, and default `-3!` stays `(-3)!`.
+    // Finite prefix P: parse the operand at P, so binaries with precedence >= P are included in
+    // the unary operand. Unary `-` at 4 still beats `+` at 2 (`-2+3` = `(-2)+3`) and ties with `^`.
+    // Postfix inside a finite prefix operand uses that prefix precedence as its floor, including
+    // when the prefix sits on a binary right-hand side. After the unary node is complete, a
+    // remaining postfix uses the outer expression floor.
     private fun parsePrefixUnary(op: KevalUnaryOperator<N>): Node<N> {
         advance()
-        val operand = if (op.precedence == null) primary() else expression(op.precedence)
+        val operand = if (op.precedence == null) {
+            primary()
+        } else {
+            val prefixPrecedence = op.precedence.toLong()
+            expression(
+                minBinaryPrecedence = prefixPrecedence,
+                minPostfixPrecedence = prefixPrecedence,
+            )
+        }
         return UnaryOperatorNode(op.implementation, operand)
     }
 
@@ -67,8 +97,18 @@ internal class Parser<N>(
 
     private fun parseBinary(left: Node<N>, op: KevalBinaryOperator<N>): Node<N> {
         advance()
-        val rightMinPrecedence = op.precedence + if (op.isLeftAssociative) 1 else 0
-        return BinaryOperatorNode(left, op.implementation, expression(rightMinPrecedence))
+        val rightMinBinaryPrecedence =
+            op.precedence.toLong() + if (op.isLeftAssociative) 1L else 0L
+        // Postfix binds to the adjacent operand on a tie, including when `^` is right-associative.
+        val rightMinPostfixPrecedence = op.precedence.toLong()
+        return BinaryOperatorNode(
+            left,
+            op.implementation,
+            expression(
+                minBinaryPrecedence = rightMinBinaryPrecedence,
+                minPostfixPrecedence = rightMinPostfixPrecedence,
+            ),
+        )
     }
 
     private fun parseFunction(op: KevalFunction<N>): Node<N> {
@@ -102,18 +142,23 @@ internal class Parser<N>(
         return ValueNode(op.value)
     }
 
-    private fun expression(minPrecedence: Int = 0): Node<N> {
+    private fun expression(
+        minBinaryPrecedence: Long = 0,
+        minPostfixPrecedence: Long = 0,
+    ): Node<N> {
         var node = primary()
         while (true) {
             val unary = currentOperator.unaryOrNull()
-            if (unary != null && !unary.isPrefix && unary.bindsAt(minPrecedence)) {
+            if (unary != null && !unary.isPrefix && unary.postfixBindsAt(minPostfixPrecedence)) {
                 node = parsePostfixUnary(unary, node)
                 continue
             }
-            // After a value, a postfix form wins over a binary form of the same symbol.
+            // A postfix token is never parsed as binary, even when this precedence level cannot consume it.
+            // Returning here keeps both-operator symbols such as `?` on the postfix path:
+            // `2^3?` with postfix `?` at 3 is `(2^3)?`.
             if (unary != null && !unary.isPrefix) return node
             val binary = currentOperator.binaryOrNull()
-            if (binary != null && binary.precedence >= minPrecedence) {
+            if (binary != null && binary.precedence.toLong() >= minBinaryPrecedence) {
                 node = parseBinary(node, binary)
                 continue
             }
@@ -134,6 +179,12 @@ internal class Parser<N>(
                 consume(")")
                 return node
             }
+
+            token == ")" -> throw KevalMalformedExpressionException(
+                tokensToString,
+                currentPos,
+                "unexpected closing parenthesis",
+            )
 
             op is KevalFunction -> return parseFunction(op)
             op is KevalConstant -> return parseConstant(op)
@@ -159,7 +210,11 @@ internal class Parser<N>(
             throw KevalMalformedExpressionException(
                 tokensToString,
                 currentPos,
-                "unexpected token $currentTokenOrNull"
+                if (currentTokenOrNull == ")") {
+                    "unexpected closing parenthesis"
+                } else {
+                    "unexpected token $currentTokenOrNull"
+                },
             )
         }
         return node
@@ -169,7 +224,9 @@ internal class Parser<N>(
 /**
  * Converts an infix mathematical expression into an abstract syntax tree,
  * The operators that are supported are defined in the operators map.
- * Binary operators have a precedence and associativity; unary operators may optionally declare a precedence.
+ * Binary operators have a precedence and associativity; unary operators may optionally declare a precedence
+ * on the same scale. Higher binds tighter. Equal prefix/binary precedence goes to the binary operator.
+ * Equal postfix/binary or prefix/postfix precedence goes to the postfix operator.
  *
  * @receiver the string to convert
  * @return the abstract syntax tree
