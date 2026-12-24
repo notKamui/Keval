@@ -8,7 +8,9 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
-    id("org.jetbrains.kotlin.multiplatform") version "2.4.21"
+    id("org.jetbrains.kotlin.multiplatform") version "2.5.0"
+    id("com.google.devtools.ksp") version "2.3.16"
+    id("io.kotest") version "6.3.0"
     id("maven-publish")
     id("com.vanniktech.maven.publish") version "0.37.0"
 }
@@ -18,6 +20,7 @@ group = "com.notkamui.libs"
 version = "2.1.0"
 
 repositories {
+    maven("https://maven-central.storage-download.googleapis.com/maven2/")
     mavenCentral()
 }
 
@@ -38,7 +41,6 @@ kotlin {
     iosX64()
     iosArm64()
     watchosSimulatorArm64()
-    watchosArm32()
     watchosArm64()
     tvosSimulatorArm64()
     tvosArm64()
@@ -47,6 +49,13 @@ kotlin {
         getByName("commonTest") {
             dependencies {
                 implementation(kotlin("test"))
+                implementation("io.kotest:kotest-framework-engine:6.3.0")
+            }
+        }
+        getByName("jvmTest") {
+            dependencies {
+                implementation(kotlin("test-junit5"))
+                implementation("io.kotest:kotest-runner-junit5:6.3.0")
             }
         }
     }
@@ -57,6 +66,10 @@ tasks {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_1_8)
         }
+    }
+
+    withType<Test>().configureEach {
+        useJUnitPlatform()
     }
 
     withType<Wrapper> {
