@@ -17,7 +17,7 @@ plugins {
 
 val artifactId = "keval"
 group = "com.notkamui.libs"
-version = "2.1.0"
+version = "2.2.0"
 
 repositories {
     maven("https://maven-central.storage-download.googleapis.com/maven2/")

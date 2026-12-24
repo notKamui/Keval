@@ -20,7 +20,7 @@ Maven
   <dependency>
     <groupId>com.notkamui.libs</groupId>
     <artifactId>keval</artifactId>
-        <version>2.1.0</version>
+        <version>2.2.0</version>
   </dependency>
 </dependencies>
 ```
@@ -33,7 +33,7 @@ repositories {
 }
 
 dependencies {
-  implementation("com.notkamui.libs:keval:2.1.0")
+  implementation("com.notkamui.libs:keval:2.2.0")
 }
 ```
 
