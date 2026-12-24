@@ -42,10 +42,18 @@ class Keval<N> internal constructor(
         symbol: Char,
         isPrefix: Boolean,
         implementation: (N) -> N
+    ): Keval<N> = withUnaryOperator(symbol, isPrefix, null, implementation)
+
+    fun withUnaryOperator(
+        symbol: Char,
+        isPrefix: Boolean,
+        precedence: Int?,
+        implementation: (N) -> N
     ): Keval<N> = KevalBuilder(number, resources).apply {
         unaryOperator {
             this.symbol = symbol
             this.isPrefix = isPrefix
+            this.precedence = precedence
             this.implementation = implementation
         }
     }.build()

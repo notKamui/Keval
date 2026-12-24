@@ -53,10 +53,12 @@ class KevalBuilder<N> private constructor(
         symbol: Char? = null,
         isPrefix: Boolean? = null,
         implementation: ((N) -> N)? = null,
+        precedence: Int? = null,
     ) : KevalResourcesBuilder.UnaryOperator<N>(
         symbol,
         isPrefix,
         implementation,
+        precedence,
     )
 
     /**

@@ -121,6 +121,7 @@ properly, with a DSL (Domain Specific Language):
   - its **symbol** (a `Char` that is NOT a digit, nor a letter, nor an underscore)
   - whether it is **prefix** (a `Boolean`)
   - its **implementation** (a function `(N) -> N`)
+  - optionally, its **precedence**/priority level (a positive `Int`, or `null` to keep the tightest binding)
 - A **function** is defined by:
   - its **name** (a non-empty `String` identifier, that doesn't start with a digit, and only contains letters, digits or
     underscores)
@@ -131,6 +132,22 @@ properly, with a DSL (Domain Specific Language):
   - its **name** (a non-empty `String` identifier, that doesn't start with a digit, and only contains letters, digits or
     underscores)
   - its **value** (an `N`)
+
+When a unary operator's precedence is left unset, it binds more tightly than every binary operator.
+For example, the default unary `-` evaluates `-2^2` as `(-2)^2`.
+To follow the usual mathematical convention instead, give unary `-` the same precedence as `^`:
+
+```Kotlin
+Keval.create(KevalNumbers.real) {
+    includeDefault()
+    unaryOperator {
+        symbol = '-'
+        isPrefix = true
+        precedence = 4
+        implementation = { -it }
+    }
+}.eval("-2^2") // -4.0
+```
 
 Keval will use the built-in operators, function and constants if you choose not to define any new resource ; but if you
 choose to do so, you need to include them manually. You may also choose to use Keval as an extension function.
@@ -229,7 +246,7 @@ val kvl = Keval.create(KevalNumbers.real) { includeDefault() }
     .withUnaryOperator( // includes a new unary operator
         '#', // symbol
         false, // isPrefix
-    ) { arg -> (1..arg.toInt()).fold(0.0) { acc, i -> acc + i } } // implementation 
+    ) { arg -> (1..arg.toInt()).fold(0.0) { acc, i -> acc + i } } // implementation
     .withFunction( // includes a new function
         "max", // name
         2 // arity

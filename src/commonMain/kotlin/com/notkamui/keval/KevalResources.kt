@@ -58,8 +58,9 @@ class KevalResourcesBuilder<N> internal constructor(
         addOperator(
             requireOperatorSymbol(op.symbol),
             KevalUnaryOperator(
-                requireProperty(op.isPrefix, "isPrefix"),
-                requireProperty(op.implementation, "implementation"),
+                isPrefix = requireProperty(op.isPrefix, "isPrefix"),
+                precedence = optionalPrecedence(op.precedence),
+                implementation = requireProperty(op.implementation, "implementation"),
             ),
             isUnary = true,
         )
@@ -101,11 +102,13 @@ class KevalResourcesBuilder<N> internal constructor(
      * @property symbol Operator symbol (not a letter, digit, `_`, `(`, `)`, or `,`).
      * @property isPrefix `true` for prefix (e.g. `-x`), `false` for postfix (e.g. `x!`).
      * @property implementation `(argument) -> result`.
+     * @property precedence Optional priority level (`0` or greater). `null` keeps the tightest binding.
      */
     open class UnaryOperator<N>(
         var symbol: Char? = null,
         var isPrefix: Boolean? = null,
         var implementation: ((N) -> N)? = null,
+        var precedence: Int? = null,
     )
 
     /**
@@ -153,6 +156,12 @@ class KevalResourcesBuilder<N> internal constructor(
         val value = requireProperty(precedence, "precedence")
         require(value >= 0) { "operator's precedence must always be positive or 0" }
         return value
+    }
+
+    private fun optionalPrecedence(precedence: Int?): Int? {
+        if (precedence == null) return null
+        require(precedence >= 0) { "operator's precedence must always be positive or 0" }
+        return precedence
     }
 
     private fun requireArity(arity: Int?): Int? {

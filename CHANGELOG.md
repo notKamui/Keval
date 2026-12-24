@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Added
+
+- Unary operators can declare an optional precedence. When it is unset (`null`), they keep the previous tightest-binding behaviour, so existing expressions such as `-2^2` stay unchanged. Setting unary `-` to precedence `4` (the same level as `^`) evaluates `-2^2` as `-(2^2)`. ([#75](https://github.com/notKamui/Keval/issues/75))
+
 ## [2.1.0]
 
 ### Added
