@@ -440,3 +440,7 @@ In case of an error, Keval will throw one of several `KevalException`s:
 `KevalZeroDivisionException`, `KevalInvalidArgumentException`, and `KevalUnresolvedVariableException` are instantiable so that you can throw them when implementing a custom operator/function.
 
 Use `evalOrNull` / `evalResult` (or `String.kevalOrNull()` / `String.kevalResult()` for `Double`) when you prefer not to catch exceptions manually.
+
+## Projects that use Keval
+
+- [*simple-calculator* by **hobby-projects-lab**](https://github.com/hobby-projects-lab/simple-calculator)
