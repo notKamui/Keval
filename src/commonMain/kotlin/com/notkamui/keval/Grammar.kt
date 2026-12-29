@@ -116,6 +116,7 @@ internal class Parser<N>(
         consume("(")
         val args = mutableListOf<Node<N>>()
         while (currentTokenOrNull != ")") {
+            if (args.isNotEmpty()) consume(",")
             args.add(expression())
             if (op.arity != null && args.size > op.arity) {
                 throw KevalMalformedExpressionException(
@@ -124,7 +125,6 @@ internal class Parser<N>(
                     "expected ${op.arity} ${"argument".pluralize(op.arity)} but found ${args.size}",
                 )
             }
-            if (currentTokenOrNull == ",") consume(",")
         }
         consume(")")
         if (op.arity != null && args.size < op.arity) {
