@@ -9,6 +9,15 @@ import kotlin.test.assertFailsWith
  */
 class GrammarTest {
 
+    @Test
+    fun functionArgumentsRequireSeparators() {
+        assertFailsWith<KevalMalformedExpressionException> { "sum(3!2)".keval() }
+        assertFailsWith<KevalMalformedExpressionException> { "sqrt(4,)".keval() }
+        assertEquals(8.0, "sum(3!,2)".keval())
+        assertEquals(2.0, "sum(1 2)".keval())
+        assertEquals(3.0, "sum(sum(1,2),sum())".keval())
+    }
+
     /**
      * Tests SYA
      */
