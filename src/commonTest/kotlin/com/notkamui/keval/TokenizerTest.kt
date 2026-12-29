@@ -10,6 +10,14 @@ import kotlin.test.assertTrue
  */
 class TokenizerTest {
 
+    @Test
+    fun extraClosingParenthesesStayWithinKevalErrors() {
+        for (input in listOf("1)))", "1)),2", "sum(1))))")) {
+            assertEquals(null, input.kevalOrNull(), input)
+            assertTrue(input.kevalResult().exceptionOrNull() is KevalMalformedExpressionException, input)
+        }
+    }
+
     /**
      * Tests for String.tokenize()
      */
