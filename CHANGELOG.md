@@ -1,4 +1,8 @@
-## [Unreleased]
+## [2.2.1]
+
+### Fixed
+
+- Reject unmatched closing parentheses and missing function argument separators ([#78](https://github.com/notKamui/Keval/issues/75) by [@ShiroKSH](https://github.com/ShiroKSH))
 
 ## [2.2.0]
 
